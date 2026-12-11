@@ -226,6 +226,36 @@ SyncPath getUserAutostartDir() {
 
     return configPath;
 }
+
+// When running from an AppImage, the application icons only live inside the mounted image, whose path changes at each
+// launch. Copy them into the user's hicolor icon theme so that the desktop entries written below can reference the icon by
+// name (otherwise the menu entry and the autostart entry are displayed without an icon).
+void installAppImageIcons(const SyncPath &homePath) {
+    const std::string appDir = CommonUtility::envVarValue("APPDIR");
+    if (appDir.empty()) return;
+
+    const auto iconFileName = std::string(APPLICATION_ICON_NAME) + ".png";
+    const auto srcThemeDir = SyncPath(appDir) / "usr" / "share" / "icons" / "hicolor";
+    const auto destThemeDir = homePath / ".local" / "share" / "icons" / "hicolor";
+
+    std::error_code ec;
+    for (const auto &sizeDirEntry: std::filesystem::directory_iterator(srcThemeDir, ec)) {
+        const auto srcIconPath = sizeDirEntry.path() / "apps" / iconFileName;
+        if (!std::filesystem::exists(srcIconPath, ec)) continue;
+
+        const auto destIconDir = destThemeDir / sizeDirEntry.path().filename() / "apps";
+        (void) std::filesystem::create_directories(destIconDir, ec);
+        if (ec) {
+            LOGW_WARN(Log::instance()->getLogger(), L"Could not create icon folder: " << Utility::formatSyncPath(destIconDir));
+            continue;
+        }
+        (void) std::filesystem::copy_file(srcIconPath, destIconDir / iconFileName,
+                                          std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+            LOGW_WARN(Log::instance()->getLogger(), L"Could not install icon: " << Utility::formatSyncPath(srcIconPath));
+        }
+    }
+}
 } // namespace
 
 bool Utility::hasLaunchOnStartup(const std::string &appName) {
@@ -259,7 +289,7 @@ bool Utility::setLaunchOnStartup(const std::string &appName, const std::string &
         autoStartFile << "Exec="
                       << "'" << appimageDir.native() << "'" << std::endl;
         autoStartFile << "Terminal=false" << std::endl;
-        autoStartFile << "Icon=" << CommonUtility::toLower(appName) << std::endl;
+        autoStartFile << "Icon=" << APPLICATION_ICON_NAME << std::endl;
         autoStartFile << "Categories=Network" << std::endl;
         autoStartFile << "Type=Application" << std::endl;
         autoStartFile << "StartupNotify=false" << std::endl;
@@ -331,11 +361,16 @@ bool Utility::registerLoginRedirection() {
     } else {
         execPath = KDC::CommonUtility::getAppWorkingDir() / APPLICATION_EXECUTABLE;
     }
+    installAppImageIcons(homePathEnv);
+
     urlSchemeFile << "[Desktop Entry]" << std::endl;
-    urlSchemeFile << "Name=" << APPLICATION_EXECUTABLE << std::endl;
+    urlSchemeFile << "Name=" << APPLICATION_NAME << std::endl;
+    urlSchemeFile << "GenericName=Folder Sync" << std::endl;
     urlSchemeFile << "Exec="
                   << "\"" << execPath.string() << "\""
                   << " %u" << std::endl;
+    urlSchemeFile << "Icon=" << APPLICATION_ICON_NAME << std::endl;
+    urlSchemeFile << "Categories=Network;FileTransfer;" << std::endl;
     urlSchemeFile << "Type=Application" << std::endl;
     urlSchemeFile << "Terminal=false" << std::endl;
     urlSchemeFile << "MimeType=" << mimeType << ";" << std::endl;

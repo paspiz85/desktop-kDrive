@@ -545,9 +545,12 @@ void ClientGui::resetSystray(bool currentVersionLocked) {
     _tray->setIcon(testIcon);
 
     if (_tray->geometry().width() == 0) {
-        _tray->setContextMenu(new QMenu());
 #ifdef Q_OS_LINUX
+        // Only attach a context menu when it is actually populated. With StatusNotifierItem trays (e.g. Xfce, KDE),
+        // setting even an empty menu makes Qt report the item as a menu, so the panel opens that (empty) menu on
+        // left click instead of emitting QSystemTrayIcon::activated, and the synthesis popover can never be shown.
         if (osRequireMenuTray()) {
+            _tray->setContextMenu(new QMenu());
             _actionSynthesis =
                     _tray->contextMenu()->addAction(QIcon(":/client/resources/icons/actions/information.svg"), QString());
             if (!currentVersionLocked) {
@@ -557,7 +560,8 @@ void ClientGui::resetSystray(bool currentVersionLocked) {
             _tray->contextMenu()->addSeparator();
             _actionQuit = _tray->contextMenu()->addAction(QIcon(":/client/resources/icons/actions/error-sync.svg"), QString());
         }
-
+#else
+        _tray->setContextMenu(new QMenu());
 #endif
     }
 
